@@ -24,6 +24,47 @@ Private Function PoleRs(rs As DAO.Recordset, nazwa As String) As Variant
     PoleRs = rs.Fields(nazwa).Value
 End Function
 
+' Okienko z przewijanym tekstem (MsgBox ucina po ~1024 znakach).
+' Przy pierwszym użyciu tworzy formularz frmKomunikat.
+Private Sub PokazTekst(tytul As String, tresc As String)
+    On Error GoTo Awaryjnie
+    Dim ao As AccessObject, jest As Boolean, f As Form, c As Control, nazwa As String
+
+    For Each ao In CurrentProject.AllForms
+        If ao.Name = "frmKomunikat" Then jest = True: Exit For
+    Next
+    If Not jest Then
+        Set f = CreateForm
+        f.PopUp = True
+        f.Modal = False
+        f.RecordSelectors = False
+        f.NavigationButtons = False
+        f.DividingLines = False
+        f.ScrollBars = 0
+        f.AutoCenter = True
+        f.Width = 11500
+        f.Section(acDetail).Height = 8200
+        Set c = CreateControl(f.Name, acTextBox, acDetail, , , 120, 120, 11200, 7900)
+        c.Name = "txtTresc"
+        c.ScrollBars = 2
+        c.FontName = "Courier New"
+        c.FontSize = 10
+        c.Locked = True
+        nazwa = f.Name
+        DoCmd.Close acForm, nazwa, acSaveYes
+        DoCmd.Rename "frmKomunikat", acForm, nazwa
+    End If
+
+    DoCmd.OpenForm "frmKomunikat"
+    Forms!frmKomunikat.Caption = tytul
+    Forms!frmKomunikat!txtTresc = tresc
+    Forms!frmKomunikat!txtTresc.SelStart = 0
+    Exit Sub
+
+Awaryjnie:
+    MsgBox Left(tresc, 1000), vbInformation, tytul
+End Sub
+
 Private Sub KorektaVATBrutto()
     On Error GoTo Blad
 
@@ -112,7 +153,7 @@ Private Sub KorektaVATBrutto()
     End If
 
     If delta = 0 Then
-        MsgBox msg & "Podatek się zgadza - nic nie trzeba zmieniać.", vbInformation, "Korekta VAT"
+        PokazTekst "Korekta VAT", msg & "Podatek się zgadza - nic nie trzeba zmieniać."
         Exit Sub
     End If
 
@@ -157,7 +198,7 @@ Private Sub KorektaVATBrutto()
     Next
     msg = msg & "Alternatywa - tylko Kwota VAT (wtedy netto + VAT <> brutto):" & vbCrLf & msgVAT
 
-    MsgBox msg, vbInformation, "Korekta VAT / brutto"
+    PokazTekst "Korekta VAT / brutto", msg
     Exit Sub
 
 Blad:
