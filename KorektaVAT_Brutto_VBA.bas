@@ -8,6 +8,8 @@
 '
 ' Pola: SngPodatekPLN (cel), txtKurs / SngKurs, LngzWaluta,
 ' w podformularzu: curCenadoVAT, IntIloscR, curWartoscVAT, chrStawka1
+' (opcjonalnie curCenaPoRabacie, sngRabat - formularz książek)
+' Działa w obu formularzach: Książki i Kontynuacje.
 ' ============================================================
 
 Private Function PobierzWartosc(f As Form, nazwa As String) As Variant
@@ -28,7 +30,7 @@ Private Sub KorektaVATBrutto()
     Dim kurs As Double, waluta As String, cel As Currency, k As Double, v As Variant
     Dim ctl As Control, sf As Form, rs As DAO.Recordset
     Dim n As Long, i As Long, ile As Long, s As Integer, znal As Long
-    Dim cena() As Currency, ilosc() As Double, vat() As Currency
+    Dim cena() As Currency, ilosc() As Double, vat() As Currency, rab() As Double, baza() As Currency, nBaza As Currency
     Dim brutto As Currency, netto As Currency, nBrutto As Currency, nNetto As Currency
     Dim sumaVAT As Currency, potrzebna As Currency, delta As Currency, krok As Currency
     Dim msg As String, msgVAT As String, msgBr As String, uwagi As String
@@ -58,6 +60,8 @@ Private Sub KorektaVATBrutto()
     ' --- stawka VAT (np. 1,08 albo 8) ---
     v = PobierzWartosc(sf, "chrStawka1")
     If IsNull(v) Then v = PobierzWartosc(Me, "chrStawka1")
+    If IsNull(v) Then v = PobierzWartosc(Me, "chrStawka")
+    If IsNull(v) Then v = PobierzWartosc(Me, "cboVAT")
     k = Val(Replace(Nz(v, "0"), ",", "."))
     If k > 1.5 Then k = 1 + k / 100
     If k <= 1 Then MsgBox "Nie mogę odczytać stawki VAT (chrStawka1).": Exit Sub
@@ -66,16 +70,20 @@ Private Sub KorektaVATBrutto()
     Set rs = sf.RecordsetClone
     If rs.RecordCount = 0 Then MsgBox "Brak pozycji.": Exit Sub
     rs.MoveLast: n = rs.RecordCount: rs.MoveFirst
-    ReDim cena(1 To n): ReDim ilosc(1 To n): ReDim vat(1 To n)
+    ReDim cena(1 To n): ReDim ilosc(1 To n): ReDim vat(1 To n): ReDim rab(1 To n): ReDim baza(1 To n)
     i = 0
     Do While Not rs.EOF
         i = i + 1
         cena(i) = Nz(PoleRs(rs, "curCenadoVAT"), 0)
         ilosc(i) = Nz(PoleRs(rs, "IntIloscR"), 1)
         vat(i) = Nz(PoleRs(rs, "curWartoscVAT"), 0)
+        rab(i) = Nz(PoleRs(rs, "sngRabat"), 0)
+        If rab(i) > 1 Then rab(i) = rab(i) / 100
+        ' netto liczy się od ceny po rabacie, jeśli takie pole jest
+        baza(i) = Nz(PoleRs(rs, "curCenaPoRabacie"), cena(i))
         sumaVAT = sumaVAT + vat(i)
         ' kontrola: czy VAT pozycji = brutto - netto
-        brutto = Round(cena(i) * ilosc(i), 2)
+        brutto = Round(baza(i) * ilosc(i), 2)
         netto = Round(brutto / k, 2)
         If vat(i) <> brutto - netto Then
             uwagi = uwagi & "  poz. " & i & ": VAT " & Format(vat(i), "0.00") & _
@@ -118,16 +126,17 @@ Private Sub KorektaVATBrutto()
     For i = 1 To n
         If znal >= ile Then Exit For
         If ilosc(i) = 1 Then
-            brutto = cena(i)
+            brutto = baza(i)
             netto = Round(brutto / k, 2)
             nBrutto = cena(i) + s * 0.01
-            nNetto = Round(nBrutto / k, 2)
-            If nNetto = netto And nBrutto > 0 Then
+            nBaza = Round(nBrutto * (1 - rab(i)), 2)
+            nNetto = Round(nBaza / k, 2)
+            If nNetto = netto And nBaza = baza(i) + s * 0.01 And nBrutto > 0 Then
                 znal = znal + 1
                 msgBr = msgBr & "  poz. " & i & ":  Cena+Porto " & Format(cena(i), "0.00") & _
                         " -> " & Format(nBrutto, "0.00") & _
                         "   (VAT " & Format(vat(i), "0.00") & " -> " & _
-                        Format(nBrutto - nNetto, "0.00") & ", netto " & _
+                        Format(nBaza - nNetto, "0.00") & ", netto " & _
                         Format(netto, "0.00") & " bez zmian)" & vbCrLf
             End If
         End If
