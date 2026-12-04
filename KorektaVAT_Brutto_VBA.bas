@@ -87,6 +87,7 @@ Private Sub KorektaVATBrutto()
     Dim nCena As Currency, nBaza As Currency, netto As Currency, nNetto As Currency, nVat As Currency
     Dim sumaVAT As Currency, potrzebna As Currency, delta As Currency, krok As Currency
     Dim uzyta() As Boolean, msg As String, delta2 As Currency
+    Dim sumaNetto As Currency, dN As Currency, tryb As Integer, okNetto As Boolean
 
     ' --- kurs i cel ---
     v = PobierzWartosc(Me, "txtKurs")
@@ -141,6 +142,10 @@ Private Sub KorektaVATBrutto()
         If traf > najTraf Then najTraf = traf: k = 1 + st / 100
     Next
 
+    For i = 1 To n
+        sumaNetto = sumaNetto + Round(Round(baza(i) * ilosc(i), 2) / k, 2)
+    Next
+
     ' --- jaka suma VAT daje dokładnie cel ---
     potrzebna = Round(cel / kurs, 2)
     For krok = -0.03 To 0.03 Step 0.01
@@ -150,17 +155,22 @@ Private Sub KorektaVATBrutto()
     Next
     delta = potrzebna - sumaVAT
 
-    If delta = 0 Then
-        PokazTekst "Korekta VAT", "Podatek się zgadza (" & Format(cel, "0.00") & _
-                   " PLN) - nic nie trzeba zmieniać."
-        Exit Sub
-    End If
-
     s = Sgn(delta)
     ile = Round(Abs(delta) / 0.01, 0)
+    If delta = 0 Then
+        If Round(sumaNetto * (k - 1), 2) = sumaVAT Then
+            PokazTekst "Korekta VAT", "Wszystko się zgadza (Podatek PLN " & Format(cel, "0.00") & _
+                       ", VAT od netto = suma VAT) - nic nie trzeba zmieniać."
+            Exit Sub
+        End If
+        ile = 1   ' VAT bez zmian, poprawiamy tylko netto
+    End If
 
     ' --- szukamy pozycji: najmniejsza zmiana Cena+Porto, po której VAT zmienia się o 0,01 ---
     Dim c As Long, kier As Integer
+    ' tryb 1: dodatkowo VAT od sumy netto = suma VAT; tryb 2: bez tego warunku
+    For tryb = 1 To 2
+    znal = 0: msg = "": delta2 = 0: dN = 0: ReDim uzyta(1 To n)
     For c = 1 To 10
         For kier = 1 To -1 Step -2
             For i = 1 To n
@@ -171,7 +181,12 @@ Private Sub KorektaVATBrutto()
                     nBaza = Round(nCena * (1 - rab(i)), 2)
                     nNetto = Round(nBaza / k, 2)
                     nVat = nBaza - nNetto
-                    If nCena > 0 And nVat = vat(i) + s * 0.01 And nNetto + nVat = nBaza Then
+                    okNetto = True
+                    If tryb = 1 And znal + 1 = ile Then
+                        okNetto = (Round((sumaNetto + dN + nNetto - netto) * (k - 1), 2) = potrzebna)
+                    End If
+                    If okNetto And nCena > 0 And nVat = vat(i) + s * 0.01 And nNetto + nVat = nBaza Then
+                        dN = dN + nNetto - netto
                         znal = znal + 1: uzyta(i) = True
                         msg = msg & "poz. " & i & "  " & tyt(i) & vbCrLf & _
                               "   *Cena + Porto:  " & Format(cena(i), "0.00") & "  ->  " & Format(nCena, "0.00") & vbCrLf
@@ -186,12 +201,19 @@ Private Sub KorektaVATBrutto()
             Next
         Next
     Next
+    If znal = ile Or s = 0 Then Exit For
+    Next tryb
 
     If znal = ile Then
+        If tryb = 2 Then msg = msg & "UWAGA: VAT liczony od sumy netto będzie się różnił o 0,01." & vbCrLf & vbCrLf
         msg = "ZMIEŃ:" & vbCrLf & vbCrLf & msg & _
               "Po zmianie: Kwota VAT = " & Format(potrzebna, "0.00") & " " & waluta & _
               ", Podatek PLN = " & Format(cel, "0.00") & vbCrLf & _
               "(wartość faktury zmieni się o " & Format(delta2, "+0.00;-0.00") & " " & waluta & ")"
+    ElseIf s = 0 Then
+        msg = "Nie znaleziono zmiany Cena+Porto, która wyrówna VAT od sumy netto." & vbCrLf & _
+              "(VAT od netto: " & Format(Round(sumaNetto * (k - 1), 2), "0.00") & _
+              ", suma VAT: " & Format(sumaVAT, "0.00") & ")"
     Else
         ' nie da się przez brutto - tylko VAT w największych pozycjach
         msg = "Nie da się poprawić przez Cena+Porto." & vbCrLf & _
