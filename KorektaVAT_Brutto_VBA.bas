@@ -1,0 +1,157 @@
+' ============================================================
+' KOREKTA VAT / BRUTTO - kod do MODUŁU FORMULARZA faktury
+' (np. frmFakturaKontynuacje_VAT_Nowa)
+'
+' Podłączenie jak poprzednio: przycisk > Przy kliknięciu >
+' [Procedura zdarzenia] > "..." > w środku wpisz:  KorektaVATBrutto
+' Całą procedurę poniżej wklej pod spodem w tym samym module.
+'
+' Pola: SngPodatekPLN (cel), txtKurs / SngKurs, LngzWaluta,
+' w podformularzu: curCenadoVAT, IntIloscR, curWartoscVAT, chrStawka1
+' ============================================================
+
+Private Function PobierzWartosc(f As Form, nazwa As String) As Variant
+    On Error Resume Next
+    PobierzWartosc = Null
+    PobierzWartosc = f.Controls(nazwa).Value
+End Function
+
+Private Function PoleRs(rs As DAO.Recordset, nazwa As String) As Variant
+    On Error Resume Next
+    PoleRs = Null
+    PoleRs = rs.Fields(nazwa).Value
+End Function
+
+Private Sub KorektaVATBrutto()
+    On Error GoTo Blad
+
+    Dim kurs As Double, waluta As String, cel As Currency, k As Double, v As Variant
+    Dim ctl As Control, sf As Form, rs As DAO.Recordset
+    Dim n As Long, i As Long, ile As Long, s As Integer, znal As Long
+    Dim cena() As Currency, ilosc() As Double, vat() As Currency
+    Dim brutto As Currency, netto As Currency, nBrutto As Currency, nNetto As Currency
+    Dim sumaVAT As Currency, potrzebna As Currency, delta As Currency, krok As Currency
+    Dim msg As String, msgVAT As String, msgBr As String, uwagi As String
+
+    ' --- kurs i cel ---
+    v = PobierzWartosc(Me, "txtKurs")
+    If IsNull(v) Then v = PobierzWartosc(Me, "SngKurs")
+    kurs = Nz(v, 0)
+    waluta = Nz(PobierzWartosc(Me, "LngzWaluta"), Nz(PobierzWartosc(Me, "Waluta"), ""))
+    cel = Round(Nz(PobierzWartosc(Me, "SngPodatekPLN"), 0), 2)
+    If kurs = 0 Or cel = 0 Then
+        MsgBox "Brak kursu (txtKurs/SngKurs) lub podatku (SngPodatekPLN).", vbExclamation
+        Exit Sub
+    End If
+
+    ' --- podformularz ---
+    On Error Resume Next
+    Set sf = Me.Controls("Szczegóły faktury").Form
+    On Error GoTo Blad
+    If sf Is Nothing Then
+        For Each ctl In Me.Controls
+            If ctl.ControlType = acSubform Then Set sf = ctl.Form: Exit For
+        Next
+    End If
+    If sf Is Nothing Then MsgBox "Nie znaleziono podformularza.": Exit Sub
+
+    ' --- stawka VAT (np. 1,08 albo 8) ---
+    v = PobierzWartosc(sf, "chrStawka1")
+    If IsNull(v) Then v = PobierzWartosc(Me, "chrStawka1")
+    k = Val(Replace(Nz(v, "0"), ",", "."))
+    If k > 1.5 Then k = 1 + k / 100
+    If k <= 1 Then MsgBox "Nie mogę odczytać stawki VAT (chrStawka1).": Exit Sub
+
+    ' --- pozycje ---
+    Set rs = sf.RecordsetClone
+    If rs.RecordCount = 0 Then MsgBox "Brak pozycji.": Exit Sub
+    rs.MoveLast: n = rs.RecordCount: rs.MoveFirst
+    ReDim cena(1 To n): ReDim ilosc(1 To n): ReDim vat(1 To n)
+    i = 0
+    Do While Not rs.EOF
+        i = i + 1
+        cena(i) = Nz(PoleRs(rs, "curCenadoVAT"), 0)
+        ilosc(i) = Nz(PoleRs(rs, "IntIloscR"), 1)
+        vat(i) = Nz(PoleRs(rs, "curWartoscVAT"), 0)
+        sumaVAT = sumaVAT + vat(i)
+        ' kontrola: czy VAT pozycji = brutto - netto
+        brutto = Round(cena(i) * ilosc(i), 2)
+        netto = Round(brutto / k, 2)
+        If vat(i) <> brutto - netto Then
+            uwagi = uwagi & "  poz. " & i & ": VAT " & Format(vat(i), "0.00") & _
+                    ", a brutto-netto = " & Format(brutto - netto, "0.00") & vbCrLf
+        End If
+        rs.MoveNext
+    Loop
+
+    ' --- jaka suma VAT daje dokładnie cel ---
+    potrzebna = Round(cel / kurs, 2)
+    For krok = -0.03 To 0.03 Step 0.01
+        If Round(Round(potrzebna + krok, 2) * kurs, 2) = cel Then
+            potrzebna = Round(potrzebna + krok, 2): Exit For
+        End If
+    Next
+    delta = potrzebna - sumaVAT
+
+    msg = "Waluta: " & waluta & "   Kurs: " & Format(kurs, "0.00000") & _
+          "   Stawka: " & Format((k - 1) * 100, "0") & "%" & vbCrLf & _
+          "Suma VAT: " & Format(sumaVAT, "0.00") & " x kurs = " & _
+          Format(Round(sumaVAT * kurs, 2), "0.00") & " PLN" & vbCrLf & _
+          "Podatek (cel): " & Format(cel, "0.00") & " PLN" & vbCrLf & vbCrLf
+
+    If uwagi <> "" Then
+        msg = msg & "UWAGA - pozycje, gdzie netto + VAT <> brutto:" & vbCrLf & uwagi & vbCrLf
+    End If
+
+    If delta = 0 Then
+        MsgBox msg & "Podatek się zgadza - nic nie trzeba zmieniać.", vbInformation, "Korekta VAT"
+        Exit Sub
+    End If
+
+    s = Sgn(delta)
+    ile = Round(Abs(delta) / 0.01, 0)
+    msg = msg & "Suma VAT powinna wynosić " & Format(potrzebna, "0.00") & _
+          " (zmiana " & Format(delta, "+0.00;-0.00") & ", czyli " & ile & " x 0,01)." & vbCrLf & vbCrLf
+
+    ' --- WARIANT B: zmiana Cena+Porto (curCenadoVAT), netto bez zmian ---
+    znal = 0
+    For i = 1 To n
+        If znal >= ile Then Exit For
+        If ilosc(i) = 1 Then
+            brutto = cena(i)
+            netto = Round(brutto / k, 2)
+            nBrutto = cena(i) + s * 0.01
+            nNetto = Round(nBrutto / k, 2)
+            If nNetto = netto And nBrutto > 0 Then
+                znal = znal + 1
+                msgBr = msgBr & "  poz. " & i & ":  Cena+Porto " & Format(cena(i), "0.00") & _
+                        " -> " & Format(nBrutto, "0.00") & _
+                        "   (VAT " & Format(vat(i), "0.00") & " -> " & _
+                        Format(nBrutto - nNetto, "0.00") & ", netto " & _
+                        Format(netto, "0.00") & " bez zmian)" & vbCrLf
+            End If
+        End If
+    Next
+    If znal = ile Then
+        msg = msg & "ZALECANE - zmień brutto (Cena+Porto) i VAT w pozycjach:" & vbCrLf & msgBr & _
+              "  (wartość faktury zmieni się o " & Format(delta, "+0.00;-0.00") & " " & waluta & ")" & vbCrLf & vbCrLf
+    Else
+        msg = msg & "Zmiana brutto: nie znaleziono wystarczająco pozycji (z 1 egz.), " & _
+              "w których netto zostaje bez zmian." & vbCrLf & msgBr & vbCrLf
+    End If
+
+    ' --- WARIANT A: zmiana tylko Kwoty VAT (brutto bez zmian) ---
+    For i = 1 To ile
+        If i > n Then Exit For
+        msgVAT = msgVAT & "  poz. " & i & ":  Kwota VAT " & Format(vat(i), "0.00") & _
+                 " -> " & Format(vat(i) + s * 0.01, "0.00") & vbCrLf
+    Next
+    msg = msg & "Alternatywa - tylko Kwota VAT (wtedy netto + VAT <> brutto):" & vbCrLf & msgVAT
+
+    MsgBox msg, vbInformation, "Korekta VAT / brutto"
+    Exit Sub
+
+Blad:
+    MsgBox "Błąd: " & Err.Description & vbCrLf & _
+           "(sprawdź nazwy pól: txtKurs, SngPodatekPLN, curCenadoVAT, IntIloscR, curWartoscVAT, chrStawka1)", vbCritical
+End Sub
