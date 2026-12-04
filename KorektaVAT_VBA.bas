@@ -1,11 +1,14 @@
 ' ============================================================
-' Moduł do formularza frmFakturaKsiazki_VAT_7
-' Dodaj ten kod do modułu formularza (lub jako nowy moduł)
-' Wywołanie: przycisk na formularzu -> KorektaVAT_Popup
+' Moduł standardowy (nie moduł formularza!)
+' Wstaw > Moduł, wklej kod, zapisz.
+' Na przycisku w formularzu: On Click = =KorektaVAT_Popup()
+' UWAGA: zmień "frmFakturaKsiazki_VAT_7" na dokładną nazwę formularza
+'        zmień "Szczegoly" na nazwę kontrolki podformularza
 ' ============================================================
 
-Public Sub KorektaVAT_Popup()
+Public Function KorektaVAT_Popup()
 
+    Dim frm As Form
     Dim kurs As Double
     Dim rs As DAO.Recordset
     Dim i As Long
@@ -15,33 +18,36 @@ Public Sub KorektaVAT_Popup()
     Dim diff As Double
     Dim msg As String
 
+    ' Referencja do aktywnego formularza
+    Set frm = Screen.ActiveForm
+
     ' Pobierz kurs i walutę z formularza
     Dim waluta As String
-    waluta = Nz(Me.LngzWaluta, "")
-    kurs = Nz(Me.SngKurs, 0)
+    waluta = Nz(frm!LngzWaluta, "")
+    kurs = Nz(frm!SngKurs, 0)
     If kurs = 0 Then
         MsgBox "Brak kursu (SngKurs)!", vbExclamation
-        Exit Sub
+        Exit Function
     End If
     If waluta = "" Then
         MsgBox "Brak waluty (LngzWaluta)!", vbExclamation
-        Exit Sub
+        Exit Function
     End If
 
     ' Pobierz oczekiwany podatek PLN
-    targetPLN = Nz(Me.SngPodatekPLN, 0)
+    targetPLN = Nz(frm!SngPodatekPLN, 0)
     If targetPLN = 0 Then
         MsgBox "Brak wartości SngPodatekPLN!", vbExclamation
-        Exit Sub
+        Exit Function
     End If
 
-    ' Przejdź po liniach podformularza (Szczegóły faktury)
-    ' UWAGA: zmień "Szczegoly" na rzeczywistą nazwę podformularza
-    Set rs = Me![Szczegoly].Form.RecordsetClone
+    ' Przejdź po liniach podformularza
+    ' UWAGA: zmień "Szczegoly" na rzeczywistą nazwę kontrolki podformularza
+    Set rs = frm![Szczegoly].Form.RecordsetClone
 
     If rs.RecordCount = 0 Then
         MsgBox "Brak linii na fakturze!", vbExclamation
-        Exit Sub
+        Exit Function
     End If
 
     ' Krok 1: Policz sumę VAT EUR i sumę zaokrąglonych linii PLN
@@ -76,7 +82,7 @@ Public Sub KorektaVAT_Popup()
                "Suma VAT linia po linii (PLN): " & Format(sumLinePLN, "#,##0.00") & vbCrLf & _
                "Podatek PLN (cel): " & Format(targetPLN, "#,##0.00"), _
                vbInformation, "Korektor VAT"
-        Exit Sub
+        Exit Function
     End If
 
     ' Krok 3: Znajdź linie, których zmiana o 0.01 EUR da pożądany efekt
@@ -184,4 +190,4 @@ NextLine:
 
     MsgBox msg, vbInformation, "Korektor VAT — sugestia korekty"
 
-End Sub
+End Function
