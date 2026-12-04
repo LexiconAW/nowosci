@@ -26,6 +26,21 @@ End Function
 
 ' Okienko z przewijanym tekstem (MsgBox ucina po ~1024 znakach).
 ' Przy pierwszym użyciu tworzy formularz frmKomunikat.
+' Początek tytułu pozycji (książki: Tyt1, czasopisma: inne nazwy pola)
+Private Function TytulRs(rs As DAO.Recordset) As String
+    Dim nazwy As Variant, x As Variant, fld As DAO.Field, v As Variant
+    nazwy = Array("Tyt1", "chrTytul", "Tytul", "Tytuł", "WyrS", "chrTytulCzasopisma")
+    For Each x In nazwy
+        v = PoleRs(rs, CStr(x))
+        If Not IsNull(v) Then If Trim(v & "") <> "" Then TytulRs = Left(Trim(v), 30): Exit Function
+    Next
+    For Each fld In rs.Fields
+        If LCase(fld.Name) Like "*tyt*" Then
+            If Not IsNull(fld.Value) Then TytulRs = Left(Trim(fld.Value), 30): Exit Function
+        End If
+    Next
+End Function
+
 Private Sub PokazTekst(tytul As String, tresc As String)
     On Error GoTo Awaryjnie
     Dim ao As AccessObject, jest As Boolean, f As Form, c As Control, nazwa As String
@@ -71,7 +86,7 @@ Private Sub KorektaVATBrutto()
     Dim kurs As Double, waluta As String, cel As Currency, k As Double, v As Variant
     Dim ctl As Control, sf As Form, rs As DAO.Recordset
     Dim n As Long, i As Long, ile As Long, s As Integer, znal As Long
-    Dim cena() As Currency, ilosc() As Double, vat() As Currency, rab() As Double, baza() As Currency, nBaza As Currency
+    Dim cena() As Currency, ilosc() As Double, vat() As Currency, rab() As Double, baza() As Currency, nBaza As Currency, tyt() As String
     Dim brutto As Currency, netto As Currency, nBrutto As Currency, nNetto As Currency
     Dim sumaVAT As Currency, potrzebna As Currency, delta As Currency, krok As Currency
     Dim msg As String, msgVAT As String, msgBr As String, uwagi As String
@@ -111,13 +126,14 @@ Private Sub KorektaVATBrutto()
     Set rs = sf.RecordsetClone
     If rs.RecordCount = 0 Then MsgBox "Brak pozycji.": Exit Sub
     rs.MoveLast: n = rs.RecordCount: rs.MoveFirst
-    ReDim cena(1 To n): ReDim ilosc(1 To n): ReDim vat(1 To n): ReDim rab(1 To n): ReDim baza(1 To n)
+    ReDim cena(1 To n): ReDim ilosc(1 To n): ReDim vat(1 To n): ReDim rab(1 To n): ReDim baza(1 To n): ReDim tyt(1 To n)
     i = 0
     Do While Not rs.EOF
         i = i + 1
         cena(i) = Nz(PoleRs(rs, "curCenadoVAT"), 0)
         ilosc(i) = Nz(PoleRs(rs, "IntIloscR"), 1)
         vat(i) = Nz(PoleRs(rs, "curWartoscVAT"), 0)
+        tyt(i) = TytulRs(rs)
         rab(i) = Nz(PoleRs(rs, "sngRabat"), 0)
         If rab(i) > 1 Then rab(i) = rab(i) / 100
         ' netto liczy się od ceny po rabacie, jeśli takie pole jest
@@ -127,7 +143,7 @@ Private Sub KorektaVATBrutto()
         brutto = Round(baza(i) * ilosc(i), 2)
         netto = Round(brutto / k, 2)
         If vat(i) <> brutto - netto Then
-            uwagi = uwagi & "  poz. " & i & ": VAT " & Format(vat(i), "0.00") & _
+            uwagi = uwagi & "  poz. " & i & " " & tyt(i) & vbCrLf & "      VAT " & Format(vat(i), "0.00") & _
                     ", a brutto-netto = " & Format(brutto - netto, "0.00") & vbCrLf
         End If
         rs.MoveNext
@@ -174,7 +190,7 @@ Private Sub KorektaVATBrutto()
             nNetto = Round(nBaza / k, 2)
             If nNetto = netto And nBaza = baza(i) + s * 0.01 And nBrutto > 0 Then
                 znal = znal + 1
-                msgBr = msgBr & "  poz. " & i & ":  Cena+Porto " & Format(cena(i), "0.00") & _
+                msgBr = msgBr & "  poz. " & i & " " & tyt(i) & vbCrLf & "      Cena+Porto " & Format(cena(i), "0.00") & _
                         " -> " & Format(nBrutto, "0.00") & _
                         "   (VAT " & Format(vat(i), "0.00") & " -> " & _
                         Format(nBaza - nNetto, "0.00") & ", netto " & _
@@ -193,7 +209,7 @@ Private Sub KorektaVATBrutto()
     ' --- WARIANT A: zmiana tylko Kwoty VAT (brutto bez zmian) ---
     For i = 1 To ile
         If i > n Then Exit For
-        msgVAT = msgVAT & "  poz. " & i & ":  Kwota VAT " & Format(vat(i), "0.00") & _
+        msgVAT = msgVAT & "  poz. " & i & " " & tyt(i) & vbCrLf & "      Kwota VAT " & Format(vat(i), "0.00") & _
                  " -> " & Format(vat(i) + s * 0.01, "0.00") & vbCrLf
     Next
     msg = msg & "Alternatywa - tylko Kwota VAT (wtedy netto + VAT <> brutto):" & vbCrLf & msgVAT
